@@ -1,0 +1,8 @@
+# Section 5.6, all of Italy, 9.7 million customers (data/exp4 instances 46-50)
+instance: data/exp4/instance_46.pkl
+n_max: 1000
+time: 18000
+solver: filo2
+truck_pool: false
+rounds_share: 0
+output: results/italy.json

@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# instances and raw data live outside git (see README)
+data/
+generate/raw
+generate/out
+results/

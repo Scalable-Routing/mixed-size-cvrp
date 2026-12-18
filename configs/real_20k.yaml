@@ -1,0 +1,8 @@
+# Section 5.6, 20,000 customers (data/exp4 instances 1-15)
+instance: data/exp4/instance_1.pkl
+n_max: 1000
+time: 300
+solver: filo2
+truck_pool: true
+rounds_share: 0.5
+output: results/real_20k.json
