@@ -27,12 +27,16 @@ class Split:
             k = max(1, int(math.floor(I.Q / A + 1e-9)))
             L = I.d > I.Q / (k + 1)
             two = bool(np.all((I.d == A) | (I.d == 1)))
+            Qi = float(I.Q).is_integer() and I.Q <= GROUPED_Q_MAX
+            self.grouped = Qi and bool(np.all((I.d == np.rint(I.d)) & (I.d >= 1) & (I.d <= I.Q)))
             self._setup = (I, A, k, L, two)
         return self._setup[1:]
 
     def count(self, I, idx, k, L, two):
         if two:
             return max(math.ceil(int(L[idx].sum()) / k - 1e-9), math.ceil(float(I.d[idx].sum()) / I.Q - 1e-9))
+        if self.grouped and len(idx) >= GROUPED_MIN:
+            return bfd_count(I.d[idx], I.Q)
         return _bfd_bins(I.d[idx], I.Q)[0]
 
     def split(self, I, idx, nveh):
@@ -188,6 +192,52 @@ class Split:
         return [idx[V], idx[~V]], [1, nveh - 1], "peel", 0.0
 
 
+GROUPED_MIN = 5000      # below this the loop is faster (Q = 1000)
+GROUPED_Q_MAX = 4096    # the division table grows with Q^2
+
+_DIV = {}
+
+
+def bfd_count(d, Q):
+    """Number of bins of best-fit decreasing, for integer demands in [1, Q] and integer Q.
+    Bins with the same free space are interchangeable for the count, so all orders of one size
+    are placed at once: a bin with free space f >= v takes floor(f / v) orders of size v in a row
+    (it stays the smallest fit), buckets are used from the smallest f up, then new bins."""
+    Q = int(Q)
+    if Q not in _DIV:
+        _DIV[Q] = [None] + [np.arange(v, Q + 1) // v for v in range(1, Q + 1)]
+    div = _DIV[Q]
+    mult = np.bincount(d.astype(np.int64), minlength=Q + 1)
+    cnt = np.zeros(Q + 1, np.int64)                       # open bins by free space
+    nb = 0
+    for v in np.flatnonzero(mult)[::-1].tolist():
+        c = int(mult[v])
+        cs = np.cumsum(cnt[v:] * div[v])                  # orders of size v the buckets >= v take
+        if c >= cs[-1]:
+            k, r = Q + 1 - v, c - int(cs[-1])
+        else:
+            k = int(np.searchsorted(cs, c))
+            r = c - (int(cs[k - 1]) if k else 0)
+        if k:                                             # buckets used up go to f mod v
+            nz = np.flatnonzero(cnt[v:v + k])
+            moved = cnt[v + nz]
+            cnt[v + nz] = 0
+            np.add.at(cnt, (v + nz) % v, moved)
+        if k < Q + 1 - v:                                 # last bucket, partly
+            f = v + k; t = f // v
+            full, rem = divmod(r, t)
+            cnt[f] -= full; cnt[f % v] += full
+            if rem:
+                cnt[f] -= 1; cnt[f - rem * v] += 1
+        elif r:                                           # new bins of free space Q
+            t = Q // v
+            full, rem = divmod(r, t)
+            nb += full; cnt[Q % v] += full
+            if rem:
+                nb += 1; cnt[Q - rem * v] += 1
+    return nb
+
+
 def _sign(x):
     return int(np.sign(round(x, 9)))
 
@@ -292,7 +342,8 @@ def _hull(p):
                 out.pop()
             out.append(q)
         return out
-    lower, upper = half(pts), half(pts[::-1])
+    pl = pts.tolist()                                   # Python floats: same arithmetic, faster loop
+    lower, upper = half(pl), half(pl[::-1])
     return np.array(lower[:-1] + upper[:-1])
 
 
